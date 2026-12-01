@@ -3,6 +3,7 @@
  */
 
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import test from "node:test";
@@ -77,6 +78,47 @@ test("browser entry rejects a path string", async () => {
     () => extractThumbnail(fixturePath("tiff-child-ifd")),
     (error) => error.code === "ERR_IO",
   );
+});
+
+const ROOT = fileURLToPath(new URL("../", import.meta.url));
+
+/** Resolves the package by its own name under the given export conditions. */
+function resolveWithConditions(conditions) {
+  const flags = conditions.map((condition) => `--conditions=${condition}`);
+  const output = execFileSync(
+    process.execPath,
+    [
+      ...flags,
+      "--input-type=module",
+      "-e",
+      'console.log(import.meta.resolve("extract-raw-preview"))',
+    ],
+    { cwd: ROOT, encoding: "utf8" },
+  );
+  return fileURLToPath(output.trim());
+}
+
+for (const condition of ["workerd", "edge-light", "worker", "browser"]) {
+  test(`"${condition}" export condition resolves to the browser entry`, () => {
+    assert.equal(resolveWithConditions([condition]), join(DIST, "browser.js"));
+  });
+}
+
+test("default Node resolution still picks the Node entry", () => {
+  assert.equal(resolveWithConditions([]), join(DIST, "index.js"));
+});
+
+test("edge export conditions share the browser entry's files", async () => {
+  const pkg = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8"));
+  const exportsRoot = pkg.exports["."];
+  const keys = Object.keys(exportsRoot);
+  for (const condition of ["workerd", "edge-light", "worker"]) {
+    assert.deepEqual(exportsRoot[condition], exportsRoot.browser);
+    assert.ok(
+      keys.indexOf(condition) < keys.indexOf("import"),
+      `"${condition}" must come before "import" so runtimes that also set "import" pick it`,
+    );
+  }
 });
 
 test("browser entry is importable via the package browser export", async () => {

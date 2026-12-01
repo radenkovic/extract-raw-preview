@@ -6,7 +6,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE.md)
 [![Node.js](https://img.shields.io/node/v/extract-raw-preview)](https://nodejs.org)
 
-A zero-dependency JavaScript and TypeScript library for extracting embedded JPEG and PNG thumbnails from camera RAW images. It supports Canon CR2/CR3, Nikon NEF, Sony ARW, Fujifilm RAF, Adobe DNG, Olympus ORF, Panasonic RW2, Pentax PEF, TIFF, JPEG EXIF thumbnails, and Photoshop PSD/PSB files in **Node.js and the browser**.
+A zero-dependency JavaScript and TypeScript library for extracting embedded JPEG and PNG thumbnails from camera RAW images. It supports Canon CR2/CR3, Nikon NEF, Sony ARW, Fujifilm RAF, Adobe DNG, Olympus ORF, Panasonic RW2, Pentax PEF, TIFF, JPEG EXIF thumbnails, and Photoshop PSD/PSB files in **Node.js 20+, the browser, and edge runtimes** (Cloudflare Workers, Vercel Edge).
 
 ```bash
 npm install extract-raw-preview
@@ -15,14 +15,14 @@ npm install extract-raw-preview
 ## Why use it?
 
 - **Fast previews without RAW decoding** — copies the camera's embedded preview instead of demosaicing sensor data.
-- **Browser and Node.js support** — process a local upload client-side, or read a path, `file:` URL, or bytes on a server.
+- **Node.js, browser, and edge support** — process a local upload client-side, bytes in a Cloudflare Worker or Vercel Edge function, or a path, `file:` URL, or bytes on a Node server.
 - **No native addons, WASM, binaries, or runtime dependencies** — pure ESM JavaScript with TypeScript declarations.
 - **Library and CLI** — use the async API or run `npx extract-raw-preview photo.cr3`.
 - **Multiple candidates** — select the largest or smallest decodable preview, enforce a byte limit, or inspect every embedded thumbnail.
 
 Use it to create photo-upload previews, RAW contact sheets, gallery and digital asset management thumbnails, file-manager previews, or fast ingestion pipelines. The image is returned exactly as stored: there is no pixel decode, re-encode, or resize, and the API does not extract or expose general EXIF metadata.
 
-Unlike ExifTool- or LibRaw-based tools, `extract-raw-preview` walks each container itself (TIFF IFDs, CR3 BMFF, RAF headers, and PSD image resources). This keeps it portable enough for client-side browser apps and serverless JavaScript environments.
+Unlike ExifTool- or LibRaw-based tools, `extract-raw-preview` walks each container itself (TIFF IFDs, CR3 BMFF, RAF headers, and PSD image resources). This keeps it portable enough for client-side browser apps, edge runtimes, and serverless functions.
 
 Supported containers:
 
@@ -74,6 +74,29 @@ if (result.found) {
 }
 ```
 
+### Edge runtimes
+
+Cloudflare Workers (`workerd`), Vercel Edge and Next.js edge routes (`edge-light`), and other `worker` bundlers resolve the same bytes-only build as the browser, with no `node:fs`. Pass the request or object bytes:
+
+```ts
+import { extractThumbnail } from "extract-raw-preview";
+
+export default {
+  async fetch(request: Request): Promise<Response> {
+    const bytes = new Uint8Array(await request.arrayBuffer());
+    const result = await extractThumbnail(bytes);
+
+    if (!result.found) {
+      return new Response(result.reason, { status: 404 });
+    }
+
+    return new Response(Uint8Array.from(result.data), {
+      headers: { "content-type": result.mimeType },
+    });
+  },
+};
+```
+
 ### Command line
 
 ```bash
@@ -82,7 +105,7 @@ npx extract-raw-preview photo.dng -o thumb.jpg --json
 npx extract-raw-preview photo.tiff --list         # inspect, write nothing
 ```
 
-Input can be a path, a `file:` URL, or a `Uint8Array`. Format is sniffed from magic bytes. Paths and `file:` URLs are Node-only.
+Input can be a path, a `file:` URL, or a `Uint8Array`. Format is sniffed from magic bytes. Paths and `file:` URLs are Node-only; the browser and edge builds take bytes. ESM only.
 
 ## RAW preview extraction vs. RAW conversion
 

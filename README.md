@@ -372,6 +372,7 @@ A file with no usable preview **resolves**:
 | --- | --- |
 | `no embedded preview` | Nothing embedded. |
 | `only lossless-jpeg preview present` | Previews exist but are SOF3. |
+| `only hevc preview present` | CR3 shot in HDR PQ / HEIF mode: previews are HEVC, not JPEG. |
 | `no decodable preview present` | Previews exist but none open. |
 | `all candidates exceed maxBytes` | Everything was over the cap. |
 
@@ -414,7 +415,7 @@ Format is sniffed from magic bytes (first 64 KiB), not the filename. Pass `forma
 | `psd` | Photoshop | `.psd` | Image resource 1036 (JPEG thumbnail) |
 | `psb` | Photoshop Large | `.psb` | Same resource layout as PSD |
 
-TIFF-container RAWs (DNG, CR2, NEF, ARW, PEF, ORF, RW2) share one IFD walker. JPEG reads EXIF IFD1; RAF, CR3, and PSD/PSB have their own parsers. Lossless JPEG (SOF3) previews are listed with `decodable: false` and are never returned by `extractThumbnail`.
+TIFF-container RAWs (DNG, CR2, NEF, ARW, PEF, ORF, RW2) share one IFD walker. JPEG reads EXIF IFD1; RAF, CR3, and PSD/PSB have their own parsers. Lossless JPEG (SOF3) previews are listed with `decodable: false` and are never returned by `extractThumbnail`. CR3 files shot in HDR PQ / HEIF mode (for example on the EOS R8 or R5 Mark II) store HEVC previews only; they aren't listed and resolve with `only hevc preview present`.
 
 ## CLI
 

@@ -133,16 +133,53 @@ for (const [label, entry] of [
   ["zero", orientationEntry(0)],
   ["nine", orientationEntry(9)],
   ["0xffff", orientationEntry(0xffff)],
-  ["LONG type", orientationEntry(6, LONG)],
+  ["LONG 0x10006", orientationEntry(0x10006, LONG)],
   ["count 2", orientationEntry(6, SHORT, 2)],
   ["count 0", orientationEntry(6, SHORT, 0)],
   ["ASCII type", orientationEntry(6, 2)],
+  ["RATIONAL type", orientationEntry(6, 5)],
+  ["UNDEFINED type", orientationEntry(6, 7)],
 ]) {
   test(`malformed container orientation (${label}) is undefined and never throws`, async () => {
     const result = await extractThumbnail(container({ containerEntries: [entry] }));
     assert.equal(result.found, true);
     assert.equal(result.orientation, undefined);
     assert.equal(result.orientationSource, undefined);
+  });
+}
+
+// EXIF mandates SHORT, but some writers use another single integer type.
+for (const [label, type] of [
+  ["BYTE", 1],
+  ["LONG", LONG],
+  ["SSHORT", 8],
+  ["SLONG", 9],
+]) {
+  test(`a non-SHORT integer orientation (${label}) is accepted`, async () => {
+    const container6 = await extractThumbnail(
+      container({ containerEntries: [orientationEntry(6, type)] }),
+    );
+    assert.equal(container6.orientation, 6);
+    assert.equal(container6.orientationSource, "container");
+
+    const preview8 = await extractThumbnail(
+      container({ previewExif: [orientationEntry(8, type)] }),
+    );
+    assert.equal(preview8.orientation, 8);
+    assert.equal(preview8.orientationSource, "preview-exif");
+  });
+}
+
+for (const value of [1, 2, 3, 4, 5, 6, 7, 8]) {
+  test(`orientation ${value} round-trips from both the container and the preview EXIF`, async () => {
+    const fromContainer = await extractThumbnail(
+      container({ containerEntries: [orientationEntry(value)] }),
+    );
+    assert.equal(fromContainer.orientation, value);
+    const fromPreview = await extractThumbnail(
+      container({ previewExif: [orientationEntry(value)] }),
+    );
+    assert.equal(fromPreview.orientation, value);
   });
 }
 
@@ -216,7 +253,28 @@ const EXPECTED = {
   "tiff-old-style-jpeg": [1, "container"],
   "tiff-child-ifd": [undefined, undefined],
   "psd-hopper": [undefined, undefined],
+  // Real portrait shots, straight from the camera.
+  "cr2-canon-350d-rotated": [8, "container"],
+  "nef-nikon-df-rotated": [6, "container"],
+  "arw-sony-a450-rotated": [6, "container"],
+  "cr3-canon-eos-r10-rotated": [8, "container"],
+  "rw2-panasonic-tz60-rotated": [6, "preview-exif"],
 };
+
+for (const id of [
+  "cr2-canon-350d-rotated",
+  "nef-nikon-df-rotated",
+  "arw-sony-a450-rotated",
+  "cr3-canon-eos-r10-rotated",
+  "rw2-panasonic-tz60-rotated",
+]) {
+  test(`${id}: every candidate carries the camera's orientation`, async () => {
+    const [expected] = EXPECTED[id];
+    const candidates = await listThumbnails(fixturePath(id));
+    assert.ok(candidates.length > 0);
+    for (const candidate of candidates) assert.equal(candidate.orientation, expected);
+  });
+}
 
 for (const [id, [orientation, source]] of Object.entries(EXPECTED)) {
   assert.ok(

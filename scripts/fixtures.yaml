@@ -149,6 +149,34 @@ formats:
           jpeg: lossless
           decodable: false
 
+    - id: cr2-canon-350d-rotated
+      filename: cr2-canon-350d-rotated.cr2
+      url: https://raw.pixls.us/data/Canon/EOS%20Digital%20Rebel%20XT/IMG_8728.CR2
+      bytes: 7456886
+      sha256: 4b47ba27c0090efa091aaf99babc76d9a3e6f6f121b443d6c58c3ce7275cd770
+      license: CC0 1.0 (Public Domain)
+      source: raw.pixls.us — Canon EOS Digital Rebel XT (350D)
+      note: Portrait shot with IFD0 Orientation 8 (rotate 270° CW).
+      previews:
+        - width: 1536
+          height: 1024
+          bytes: 400636
+          kind: strips
+          jpeg: baseline
+          decodable: true
+        - width: 160
+          height: 120
+          bytes: 7947
+          kind: jpeg-interchange-format
+          jpeg: baseline
+          decodable: true
+        - width: 3456
+          height: 2304
+          bytes: 6742127
+          kind: strips
+          jpeg: lossless
+          decodable: false
+
   jpeg:
     - id: jpeg-flower
       filename: jpeg-flower.jpg
@@ -183,6 +211,28 @@ formats:
           jpeg: baseline
           decodable: true
 
+    - id: nef-nikon-df-rotated
+      filename: nef-nikon-df-rotated.nef
+      url: https://raw.pixls.us/data/Nikon/Df/DSC_6792_Df12compr.NEF
+      bytes: 12836622
+      sha256: 902483437706df59bed669ebb4eb7d9ecaf95b23a70d6c79e319316ce50ee884
+      license: CC0 1.0 (Public Domain)
+      source: raw.pixls.us — Nikon Df
+      note: Portrait shot with IFD0 Orientation 6 (rotate 90° CW); JPEG previews in SubIFDs.
+      previews:
+        - width: 4928
+          height: 3280
+          bytes: 863074
+          kind: jpeg-interchange-format
+          jpeg: baseline
+          decodable: true
+        - width: 1620
+          height: 1080
+          bytes: 712670
+          kind: jpeg-interchange-format
+          jpeg: baseline
+          decodable: true
+
   arw:
     - id: arw-sony-a7s
       filename: arw-sony-a7s.arw
@@ -202,6 +252,28 @@ formats:
         - width: 160
           height: 120
           bytes: 8908
+          kind: jpeg-interchange-format
+          jpeg: baseline
+          decodable: true
+
+    - id: arw-sony-a450-rotated
+      filename: arw-sony-a450-rotated.arw
+      url: https://raw.pixls.us/data/Sony/DSLR-A450/20170423_113243_A450_07665.ARW
+      bytes: 14712832
+      sha256: 7c2205a14fbfb05aa22e2e290750ea8894229a52a106a67516b4e797759e37ad
+      license: CC0 1.0 (Public Domain)
+      source: raw.pixls.us — Sony DSLR-A450
+      note: Portrait shot with IFD0 Orientation 6 (rotate 90° CW).
+      previews:
+        - width: 1616
+          height: 1080
+          bytes: 389404
+          kind: jpeg-interchange-format
+          jpeg: baseline
+          decodable: true
+        - width: 160
+          height: 120
+          bytes: 3178
           kind: jpeg-interchange-format
           jpeg: baseline
           decodable: true
@@ -269,6 +341,28 @@ formats:
           jpeg: baseline
           decodable: true
 
+    - id: rw2-panasonic-tz60-rotated
+      filename: rw2-panasonic-tz60-rotated.rw2
+      url: https://raw.pixls.us/data/Panasonic/DMC-TZ60/P1010792.RW2
+      bytes: 19422720
+      sha256: 609db21f56d818cb6ee2c0659b5a03a463b501eded55b4ccfb8978f22c13f3ea
+      license: CC0 1.0 (Public Domain)
+      source: raw.pixls.us — Panasonic DMC-TZ60
+      note: Portrait shot; the JpgFromRaw preview carries its own EXIF Orientation 6.
+      previews:
+        - width: 1920
+          height: 1280
+          bytes: 513796
+          kind: panasonic-jpgfromraw
+          jpeg: baseline
+          decodable: true
+        - width: 160
+          height: 120
+          bytes: 4711
+          kind: jpeg-interchange-format
+          jpeg: baseline
+          decodable: true
+
   pef:
     - id: pef-pentax-k10d
       filename: pef-pentax-k10d.pef
@@ -317,6 +411,34 @@ formats:
         - width: 160
           height: 120
           bytes: 16005
+          kind: bmff-jpeg
+          jpeg: baseline
+          decodable: true
+
+    - id: cr3-canon-eos-r10-rotated
+      filename: cr3-canon-eos-r10-rotated.cr3
+      url: https://raw.pixls.us/data/Canon/EOS%20R10/IMG_4361.CR3
+      bytes: 30161242
+      sha256: 15d017f0770b3da17180077617ffe07b786a1ec2cb36297f81a82a27a54756db
+      license: CC0 1.0 (Public Domain)
+      source: raw.pixls.us — Canon EOS R10
+      note: Portrait shot with CMT1 Orientation 8 (rotate 270° CW); a second CR3 body besides the R6.
+      previews:
+        - width: 6000
+          height: 4000
+          bytes: 1763063
+          kind: bmff-jpeg
+          jpeg: baseline
+          decodable: true
+        - width: 1620
+          height: 1080
+          bytes: 285104
+          kind: bmff-jpeg
+          jpeg: baseline
+          decodable: true
+        - width: 160
+          height: 120
+          bytes: 14297
           kind: bmff-jpeg
           jpeg: baseline
           decodable: true

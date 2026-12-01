@@ -162,6 +162,8 @@ test("--json emits a single parseable value with outputPath and no data", async 
   assert.equal(payload.mimeType, "image/jpeg");
   assert.equal(payload.origin, "embedded-jpeg");
   assert.equal(payload.decodable, true);
+  assert.equal(payload.orientation, 1);
+  assert.equal(payload.orientationSource, "container");
   assert.equal(payload.outputPath, output);
   assert.equal("data" in payload, false);
 });
@@ -218,6 +220,24 @@ test("--list --json emits an array of candidates without data", async () => {
     payload.every((candidate) => !("data" in candidate)),
     true,
   );
+  assert.deepEqual(
+    payload.map((candidate) => [candidate.orientation, candidate.orientationSource]),
+    [
+      [1, "container"],
+      [1, "container"],
+      [1, "container"],
+    ],
+  );
+});
+
+test("--list --json reports unknown orientation as null, not a missing key", async () => {
+  const { code, stdout } = await cli([fixturePath("tiff-child-ifd"), "--list", "--json"]);
+  assert.equal(code, 0);
+  const payload = JSON.parse(stdout);
+  for (const candidate of payload) {
+    assert.equal(candidate.orientation, null);
+    assert.equal(candidate.orientationSource, null);
+  }
 });
 
 test("--list on a container with no previews prints [] and exits 0", async () => {

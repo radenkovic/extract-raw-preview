@@ -8,9 +8,10 @@
 
 import { walkBmff } from "../bmff.js";
 import { extractJpegAt } from "../jpeg.js";
-import type { Reader } from "../reader.js";
+import { readTiffOrientation } from "../orientation.js";
+import { Reader } from "../reader.js";
 import { sniffFormat } from "../sniff.js";
-import type { ThumbnailCandidate } from "../types.js";
+import type { Orientation, ThumbnailCandidate } from "../types.js";
 import { candidateFromImageBytes, extractJpegExifPreviews, uniqueCandidates } from "./shared.js";
 
 /** How far into a box payload we look for a JPEG SOI. */
@@ -42,4 +43,15 @@ export async function extract(reader: Reader): Promise<ThumbnailCandidate[]> {
     found.push(...extractJpegExifPreviews(jpeg));
   }
   return uniqueCandidates(found);
+}
+
+/**
+ * `CMT1` (inside Canon's metadata `uuid` box) holds a complete TIFF stream
+ * whose IFD0 is the file's IFD0, including `Orientation`.
+ */
+export function orientation(reader: Reader): Orientation | undefined {
+  const box = walkBmff(reader).find((candidate) => candidate.type === "CMT1");
+  if (!box || box.payloadLength < 8) return undefined;
+  const end = box.payloadOffset + box.payloadLength;
+  return readTiffOrientation(new Reader(reader.bytes.subarray(box.payloadOffset, end)));
 }

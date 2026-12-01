@@ -17,6 +17,7 @@ export const Tag = {
   Make: 0x010f,
   PhotometricInterpretation: 0x0106,
   StripOffsets: 0x0111,
+  Orientation: 0x0112,
   StripByteCounts: 0x0117,
   SubIFDs: 0x014a,
   JPEGInterchangeFormat: 0x0201,

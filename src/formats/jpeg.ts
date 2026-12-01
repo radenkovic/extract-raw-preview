@@ -6,9 +6,10 @@
  */
 
 import { extractJpegAt } from "../jpeg.js";
+import { readJpegOrientation } from "../orientation.js";
 import type { Reader } from "../reader.js";
 import { sniffFormat } from "../sniff.js";
-import type { ThumbnailCandidate } from "../types.js";
+import type { Orientation, ThumbnailCandidate } from "../types.js";
 import { extractJpegExifPreviews } from "./shared.js";
 
 export function matches(bytes: Uint8Array): boolean {
@@ -20,4 +21,9 @@ export async function extract(reader: Reader): Promise<ThumbnailCandidate[]> {
   // whole buffer (sniffing already required an SOI).
   const jpeg = extractJpegAt(reader.bytes, 0) ?? reader.bytes;
   return extractJpegExifPreviews(jpeg);
+}
+
+/** The primary image's EXIF `Orientation`, which its IFD1 thumbnail shares. */
+export function orientation(reader: Reader): Orientation | undefined {
+  return readJpegOrientation(reader.bytes);
 }

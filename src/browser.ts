@@ -24,6 +24,8 @@ export type {
   ExtractOptions,
   ExtractResult,
   FormatId,
+  Orientation,
+  OrientationSource,
   PreviewMimeType,
   Thumbnail,
   ThumbnailOrigin,

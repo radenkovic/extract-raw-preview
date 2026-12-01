@@ -93,6 +93,8 @@ test("a found result carries exactly the documented public fields", async () => 
     "found",
     "height",
     "mimeType",
+    "orientation",
+    "orientationSource",
     "origin",
     "width",
   ]);

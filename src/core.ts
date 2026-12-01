@@ -6,6 +6,7 @@
  */
 
 import { ExtractError } from "./errors.js";
+import { readJpegOrientation } from "./orientation.js";
 import { Reader } from "./reader.js";
 import { getExtractor } from "./registry.js";
 import { SNIFF_BYTES, sniffFormat } from "./sniff.js";
@@ -13,6 +14,8 @@ import {
   type ExtractOptions,
   type ExtractResult,
   type FormatId,
+  type Orientation,
+  type ResolvedOrientation,
   type Thumbnail,
   type ThumbnailCandidate,
   toThumbnail,
@@ -29,7 +32,22 @@ const REASON = {
   overCap: "all candidates exceed maxBytes",
 } as const;
 
-async function runExtractor(format: FormatId, bytes: Uint8Array): Promise<ThumbnailCandidate[]> {
+interface ExtractorRun {
+  candidates: ThumbnailCandidate[];
+  /** A candidate's effective orientation; the container is read once, lazily. */
+  orient(candidate: ThumbnailCandidate): ResolvedOrientation;
+}
+
+/** Orientation is optional metadata: any failure reading it means "unknown". */
+function safely(read: () => Orientation | undefined): Orientation | undefined {
+  try {
+    return read();
+  } catch {
+    return undefined;
+  }
+}
+
+async function runExtractor(format: FormatId, bytes: Uint8Array): Promise<ExtractorRun> {
   const extractor = getExtractor(format);
   if (!extractor) {
     throw new ExtractError(
@@ -37,7 +55,23 @@ async function runExtractor(format: FormatId, bytes: Uint8Array): Promise<Thumbn
       `no extractor is registered for format "${format}"`,
     );
   }
-  return extractor.extract(new Reader(bytes));
+  const reader = new Reader(bytes);
+  const candidates = await extractor.extract(reader);
+
+  let container: { value: Orientation | undefined } | undefined;
+  const orient = (candidate: ThumbnailCandidate): ResolvedOrientation => {
+    // The preview's own EXIF describes its stored pixels most directly.
+    if (candidate.mimeType === "image/jpeg") {
+      const own = safely(() => readJpegOrientation(candidate.data));
+      if (own !== undefined) return { orientation: own, orientationSource: "preview-exif" };
+    }
+    container ??= { value: safely(() => extractor.orientation?.(reader)) };
+    return container.value === undefined
+      ? { orientation: undefined, orientationSource: undefined }
+      : { orientation: container.value, orientationSource: "container" };
+  };
+
+  return { candidates, orient };
 }
 
 /** Pixel count descending, ties by byte length descending. */
@@ -52,7 +86,7 @@ function bySmallest(a: ThumbnailCandidate, b: ThumbnailCandidate): number {
 
 function select(
   format: FormatId,
-  candidates: readonly ThumbnailCandidate[],
+  { candidates, orient }: ExtractorRun,
   maxBytes: number,
   prefer: "largest" | "smallest",
 ): ExtractResult {
@@ -79,17 +113,7 @@ function select(
 
   eligible.sort(prefer === "smallest" ? bySmallest : byLargest);
   const chosen = eligible[0];
-  return {
-    found: true,
-    format,
-    data: chosen.data,
-    mimeType: chosen.mimeType,
-    width: chosen.width,
-    height: chosen.height,
-    byteLength: chosen.byteLength,
-    origin: chosen.origin,
-    decodable: chosen.decodable,
-  };
+  return { found: true, format, ...toThumbnail(chosen, orient(chosen)) };
 }
 
 /**
@@ -110,8 +134,8 @@ export async function listThumbnailsFromBytes(bytes: Uint8Array): Promise<Thumbn
   if (!format) {
     throw new ExtractError("ERR_UNRECOGNIZED_FORMAT", "input matched no known image signature");
   }
-  const candidates = await runExtractor(format, bytes);
-  return candidates.sort(byLargest).map(toThumbnail);
+  const { candidates, orient } = await runExtractor(format, bytes);
+  return candidates.sort(byLargest).map((candidate) => toThumbnail(candidate, orient(candidate)));
 }
 
 /**

@@ -107,6 +107,161 @@ npx extract-raw-preview photo.tiff --list         # inspect, write nothing
 
 Input can be a path, a `file:` URL, or a `Uint8Array`. Format is sniffed from magic bytes. Paths and `file:` URLs are Node-only; the browser and edge builds take bytes. ESM only.
 
+## Recipes
+
+These examples use other packages (`@aws-sdk/client-s3`, `sharp`, `electron`). They are your app's dependencies, not this package's; `extract-raw-preview` itself stays zero-dependency.
+
+### Serverless thumbnail pipeline (S3 + sharp)
+
+A Lambda that runs on S3 `ObjectCreated` events, pulls the embedded preview out of each RAW file, and writes a 512 px WebP to a derived bucket. No RAW decoding happens, so it fits in a small function:
+
+```ts
+import { GetObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import type { S3Event } from "aws-lambda";
+import { ExtractError, extractThumbnail } from "extract-raw-preview";
+import sharp from "sharp";
+
+// Wasabi, Cloudflare R2, MinIO, and other S3-compatible stores work the same:
+// new S3Client({ endpoint: "https://s3.wasabisys.com", region: "us-east-1", forcePathStyle: true })
+const s3 = new S3Client({});
+
+const THUMB_BUCKET = "my-photos-thumbs";
+const MAX_SOURCE_BYTES = 150 * 1024 * 1024; // the whole object is read into memory
+const MIN_PREVIEW_BYTES = 32 * 1024; // skip tiny EXIF thumbnails
+
+export async function handler(event: S3Event): Promise<void> {
+  for (const record of event.Records) {
+    const bucket = record.s3.bucket.name;
+    const key = decodeURIComponent(record.s3.object.key.replace(/\+/g, " "));
+    if (record.s3.object.size > MAX_SOURCE_BYTES) continue;
+
+    const object = await s3.send(new GetObjectCommand({ Bucket: bucket, Key: key }));
+    const bytes = await object.Body?.transformToByteArray();
+    if (!bytes) continue;
+
+    const result = await extractThumbnail(bytes, { maxBytes: 16 * 1024 * 1024 }).catch(
+      (error: unknown) => {
+        // Corrupt or unrecognized file: retrying won't help, so skip it.
+        if (error instanceof ExtractError) {
+          console.warn(`skip ${key}: ${error.code}`);
+          return undefined;
+        }
+        throw error; // anything else is unexpected: fail so the event is retried
+      },
+    );
+
+    if (!result?.found || result.byteLength < MIN_PREVIEW_BYTES) {
+      console.info(`no usable preview for ${key}: ${result?.found ? "too small" : result?.reason}`);
+      continue;
+    }
+
+    const webp = await sharp(result.data)
+      .rotate() // apply the preview's EXIF orientation, if any
+      .resize(512, 512, { fit: "inside" })
+      .webp({ quality: 80 })
+      .toBuffer();
+
+    await s3.send(
+      new PutObjectCommand({
+        Bucket: THUMB_BUCKET,
+        Key: key.replace(/\.[^./]+$/, ".webp"),
+        Body: webp,
+        ContentType: "image/webp",
+      }),
+    );
+  }
+}
+```
+
+- `{ found: false }` is a normal outcome (no preview, lossless-only, or everything over `maxBytes`): log it and move on. `ExtractError` means the bytes themselves are bad, so retrying is pointless. S3 and sharp errors are rethrown so Lambda retries the event.
+- Memory: the RAW file and its preview are both held in memory. Size the function or container for your largest source file and keep a source size limit like `MAX_SOURCE_BYTES`.
+- The same body works for a one-off backfill: page through `ListObjectsV2Command` and process each key.
+
+### Electron (replacing FFmpeg / `sips`)
+
+Extract previews in the main process and hand the bytes to the renderer over IPC. There are no FFmpeg, `sips`, or other native binaries to ship, and it behaves the same on macOS, Windows, and Linux.
+
+```ts
+// main.ts
+import { extname, isAbsolute } from "node:path";
+import { ipcMain } from "electron";
+import { ExtractError, extractThumbnail } from "extract-raw-preview";
+
+const RAW_EXTENSIONS = new Set([".cr2", ".cr3", ".nef", ".arw", ".raf", ".dng", ".orf", ".rw2"]);
+
+ipcMain.handle("raw-preview", async (_event, filePath: unknown) => {
+  // The renderer is untrusted: only accept absolute paths to RAW files.
+  // Also check the path is inside a folder the user opened, if you track that.
+  if (
+    typeof filePath !== "string" ||
+    !isAbsolute(filePath) ||
+    !RAW_EXTENSIONS.has(extname(filePath).toLowerCase())
+  ) {
+    throw new Error("invalid path");
+  }
+
+  try {
+    const result = await extractThumbnail(filePath);
+    if (!result.found) return null;
+    const { data, mimeType, width, height } = result;
+    return { data, mimeType, width, height }; // the Uint8Array is structured-cloned to the renderer
+  } catch (error) {
+    if (error instanceof ExtractError) return null; // unreadable, truncated, or not a RAW file
+    throw error;
+  }
+});
+```
+
+```ts
+// preload.ts
+import { contextBridge, ipcRenderer } from "electron";
+
+contextBridge.exposeInMainWorld("rawPreview", {
+  get: (filePath: string) => ipcRenderer.invoke("raw-preview", filePath),
+});
+```
+
+```ts
+// renderer.ts
+declare global {
+  interface Window {
+    rawPreview: {
+      get(filePath: string): Promise<{ data: Uint8Array; mimeType: string } | null>;
+    };
+  }
+}
+
+export async function showPreview(image: HTMLImageElement, filePath: string): Promise<void> {
+  const preview = await window.rawPreview.get(filePath);
+  if (!preview) return;
+
+  const blob = new Blob([Uint8Array.from(preview.data)], { type: preview.mimeType });
+  const url = URL.createObjectURL(blob);
+  image.addEventListener("load", () => URL.revokeObjectURL(url), { once: true });
+  image.src = url;
+}
+```
+
+To keep a disk cache instead (for example, so a camera card is read only once), write the bytes under `app.getPath("userData")` in the handler and return the cache path:
+
+```ts
+import { createHash } from "node:crypto";
+import { mkdir, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { app } from "electron";
+
+async function cachePreview(filePath: string, data: Uint8Array, mimeType: string) {
+  const dir = join(app.getPath("userData"), "raw-previews");
+  await mkdir(dir, { recursive: true });
+  const name = createHash("sha256").update(filePath).digest("hex");
+  const cachePath = join(dir, `${name}${mimeType === "image/png" ? ".png" : ".jpg"}`);
+  await writeFile(cachePath, data);
+  return cachePath;
+}
+```
+
+If files arrive by drag-and-drop or `<input type="file">`, you can skip IPC entirely: a renderer bundled for the browser resolves the browser build, so pass `new Uint8Array(await file.arrayBuffer())` to `extractThumbnail` as in the [browser example](#browser).
+
 ## RAW preview extraction vs. RAW conversion
 
 Most camera RAW files contain one or more ready-made JPEG previews for camera playback and cataloging. This package extracts those embedded bytes, which is much faster and lighter than decoding the sensor data. It does **not** demosaic, color-correct, resize, or convert a RAW image to JPEG. For full RAW-to-JPEG conversion, use a native or WebAssembly RAW decoder.

@@ -45,6 +45,43 @@ export async function extract(reader: Reader): Promise<ThumbnailCandidate[]> {
   return uniqueCandidates(found);
 }
 
+/** Boxes Canon uses for previews; in HDR PQ / HEIF mode they hold HEVC. */
+const PREVIEW_BOXES = new Set(["THMB", "PRVW"]);
+
+/**
+ * True when a preview box's header (first 64 bytes) declares an HEVC decoder
+ * configuration (`hvcC`) instead of carrying a JPEG.
+ */
+function isHevcPreview(bytes: Uint8Array, start: number, length: number): boolean {
+  const limit = Math.min(start + JPEG_SCAN, start + length, bytes.length) - 4;
+  for (let i = start; i <= limit; i++) {
+    // "hvcC"
+    if (
+      bytes[i] === 0x68 &&
+      bytes[i + 1] === 0x76 &&
+      bytes[i + 2] === 0x63 &&
+      bytes[i + 3] === 0x43
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Explains an empty result for CR3s shot in HDR PQ / HEIF mode, whose
+ * `THMB` and `PRVW` previews are HEVC: they exist, but cannot be returned as
+ * JPEG or PNG.
+ */
+export function noPreviewReason(reader: Reader): string | undefined {
+  const hevc = walkBmff(reader).some(
+    (box) =>
+      PREVIEW_BOXES.has(box.type) &&
+      isHevcPreview(reader.bytes, box.payloadOffset, box.payloadLength),
+  );
+  return hevc ? "only hevc preview present" : undefined;
+}
+
 /**
  * `CMT1` (inside Canon's metadata `uuid` box) holds a complete TIFF stream
  * whose IFD0 is the file's IFD0, including `Orientation`.

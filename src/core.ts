@@ -34,6 +34,8 @@ const REASON = {
 
 interface ExtractorRun {
   candidates: ThumbnailCandidate[];
+  /** Format-specific reason for an empty `candidates`, if the extractor has one. */
+  emptyReason: string | undefined;
   /** A candidate's effective orientation; the container is read once, lazily. */
   orient(candidate: ThumbnailCandidate): ResolvedOrientation;
 }
@@ -71,7 +73,16 @@ async function runExtractor(format: FormatId, bytes: Uint8Array): Promise<Extrac
       : { orientation: container.value, orientationSource: "container" };
   };
 
-  return { candidates, orient };
+  let emptyReason: string | undefined;
+  if (candidates.length === 0) {
+    try {
+      emptyReason = extractor.noPreviewReason?.(reader);
+    } catch {
+      emptyReason = undefined;
+    }
+  }
+
+  return { candidates, emptyReason, orient };
 }
 
 /** Pixel count descending, ties by byte length descending. */
@@ -86,12 +97,12 @@ function bySmallest(a: ThumbnailCandidate, b: ThumbnailCandidate): number {
 
 function select(
   format: FormatId,
-  { candidates, orient }: ExtractorRun,
+  { candidates, emptyReason, orient }: ExtractorRun,
   maxBytes: number,
   prefer: "largest" | "smallest",
 ): ExtractResult {
   if (candidates.length === 0) {
-    return { found: false, format, reason: REASON.none };
+    return { found: false, format, reason: emptyReason ?? REASON.none };
   }
 
   // Precedence (SPEC §4.2 step 5): none present > all non-decodable > all over cap.

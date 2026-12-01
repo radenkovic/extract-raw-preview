@@ -28,6 +28,11 @@ export interface Extractor {
    * no EXIF orientation of their own. Must not throw.
    */
   orientation?(reader: Reader): Orientation | undefined;
+  /**
+   * A more specific failure reason when `extract` found no candidates, e.g.
+   * previews stored in a codec this package cannot return. Must not throw.
+   */
+  noPreviewReason?(reader: Reader): string | undefined;
 }
 
 export const registry: Readonly<Record<FormatId, Extractor>> = {

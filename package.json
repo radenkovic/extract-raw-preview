@@ -121,6 +121,11 @@
     "nodejs",
     "browser",
     "client-side",
+    "edge",
+    "edge-runtime",
+    "cloudflare-workers",
+    "vercel-edge",
+    "serverless",
     "cli"
   ],
   "scripts": {

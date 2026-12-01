@@ -112,10 +112,22 @@ function defaultOutputPath(source: string, mimeType: string): string {
   return join(dirname(absolute), `${stem}.thumb.${extension}`);
 }
 
-/** Public shape minus the raw bytes, for JSON output. */
-function withoutData(thumbnail: Thumbnail): Omit<Thumbnail, "data"> {
+type JsonThumbnail = Omit<Thumbnail, "data" | "orientation" | "orientationSource"> & {
+  orientation: Thumbnail["orientation"] | null;
+  orientationSource: Thumbnail["orientationSource"] | null;
+};
+
+/**
+ * Public shape minus the raw bytes, for JSON output. Unknown orientation is
+ * `null` so the keys are always present (`JSON.stringify` drops `undefined`).
+ */
+function withoutData(thumbnail: Thumbnail): JsonThumbnail {
   const { data: _data, ...rest } = thumbnail;
-  return rest;
+  return {
+    ...rest,
+    orientation: rest.orientation ?? null,
+    orientationSource: rest.orientationSource ?? null,
+  };
 }
 
 function print(line: string): void {

@@ -18,11 +18,16 @@ import * as raf from "./formats/raf.js";
 import * as rw2 from "./formats/rw2.js";
 import * as tiff from "./formats/tiff.js";
 import type { Reader } from "./reader.js";
-import type { FormatId, ThumbnailCandidate } from "./types.js";
+import type { FormatId, Orientation, ThumbnailCandidate } from "./types.js";
 
 export interface Extractor {
   matches(bytes: Uint8Array): boolean;
   extract(reader: Reader): Promise<ThumbnailCandidate[]>;
+  /**
+   * Container-level orientation (e.g. TIFF IFD0), used for previews that carry
+   * no EXIF orientation of their own. Must not throw.
+   */
+  orientation?(reader: Reader): Orientation | undefined;
 }
 
 export const registry: Readonly<Record<FormatId, Extractor>> = {

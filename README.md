@@ -138,12 +138,38 @@ type Thumbnail = {
   byteLength: number;
   origin: "embedded-jpeg" | "embedded-png";
   decodable: boolean;     // false for lossless JPEG (SOF3)
+  orientation: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | undefined; // EXIF Orientation to apply
+  orientationSource: "preview-exif" | "container" | undefined;
 };
 
 type ExtractResult =
   | ({ found: true; format: FormatId } & Thumbnail)
   | { found: false; format: FormatId; reason: string };
 ```
+
+### Orientation
+
+Embedded previews are usually stored as the sensor saw them, not upright. `orientation` is the EXIF Orientation value (`1` = upright, `6` = rotate 90° clockwise, ...) a viewer should apply to `data`:
+
+- `"preview-exif"` — the preview JPEG carries its own EXIF Orientation; it wins.
+- `"container"` — otherwise, the file's: IFD0 for TIFF-family RAWs (DNG, CR2, NEF, ARW, ORF, RW2, PEF, TIFF), the primary image's EXIF for JPEG, the header JPEG's EXIF for RAF, and the `CMT1` TIFF block for CR3.
+- `undefined` — unknown (no tag, an invalid value, or PSD/PSB). `1` is reported as `1`.
+
+The bytes are never rotated. Apply it when rendering or resizing:
+
+```ts
+import sharp from "sharp";
+
+const result = await extractThumbnail("IMG_1234.CR2");
+if (result.found && result.orientation) {
+  // .rotate() with no angle only reads the bytes' own EXIF, so stamp the
+  // resolved value first (needed when orientationSource is "container").
+  const tagged = await sharp(result.data).withMetadata({ orientation: result.orientation }).toBuffer();
+  const upright = await sharp(tagged).rotate().toBuffer();
+}
+```
+
+In a browser, an `<img>` already honours the preview's own EXIF (CSS `image-orientation: from-image`, the default); for `"container"` values, apply the matching CSS `transform` yourself.
 
 ### Missing preview vs. error
 

@@ -120,6 +120,7 @@ import { GetObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3
 import type { S3Event } from "aws-lambda";
 import { ExtractError, extractThumbnail } from "extract-raw-preview";
 import sharp from "sharp";
+import { applyOrientation } from "./orientation.js"; // the helper from "Orientation" below
 
 // Wasabi, Cloudflare R2, MinIO, and other S3-compatible stores work the same:
 // new S3Client({ endpoint: "https://s3.wasabisys.com", region: "us-east-1", forcePathStyle: true })
@@ -155,8 +156,9 @@ export async function handler(event: S3Event): Promise<void> {
       continue;
     }
 
-    const webp = await sharp(result.data)
-      .rotate() // apply the preview's EXIF orientation, if any
+    // RAW previews often carry no EXIF of their own, so apply the resolved
+    // orientation explicitly; see applyOrientation under "Orientation" below.
+    const webp = await applyOrientation(sharp(result.data), result.orientation)
       .resize(512, 512, { fit: "inside" })
       .webp({ quality: 80 })
       .toBuffer();
@@ -203,8 +205,8 @@ ipcMain.handle("raw-preview", async (_event, filePath: unknown) => {
   try {
     const result = await extractThumbnail(filePath);
     if (!result.found) return null;
-    const { data, mimeType, width, height } = result;
-    return { data, mimeType, width, height }; // the Uint8Array is structured-cloned to the renderer
+    const { data, mimeType, width, height, orientation } = result;
+    return { data, mimeType, width, height, orientation }; // structured-cloned to the renderer
   } catch (error) {
     if (error instanceof ExtractError) return null; // unreadable, truncated, or not a RAW file
     throw error;
@@ -223,13 +225,21 @@ contextBridge.exposeInMainWorld("rawPreview", {
 
 ```ts
 // renderer.ts
+import type { Orientation } from "extract-raw-preview";
+
 declare global {
   interface Window {
     rawPreview: {
-      get(filePath: string): Promise<{ data: Uint8Array; mimeType: string } | null>;
+      get(
+        filePath: string,
+      ): Promise<{ data: Uint8Array; mimeType: string; orientation?: Orientation } | null>;
     };
   }
 }
+
+// From the table under "Orientation" below.
+const ORIENTATION_CSS = ["none", "none", "scaleX(-1)", "rotate(180deg)", "scaleY(-1)",
+  "rotate(270deg) scaleX(-1)", "rotate(90deg)", "rotate(90deg) scaleX(-1)", "rotate(270deg)"];
 
 export async function showPreview(image: HTMLImageElement, filePath: string): Promise<void> {
   const preview = await window.rawPreview.get(filePath);
@@ -238,6 +248,8 @@ export async function showPreview(image: HTMLImageElement, filePath: string): Pr
   const blob = new Blob([Uint8Array.from(preview.data)], { type: preview.mimeType });
   const url = URL.createObjectURL(blob);
   image.addEventListener("load", () => URL.revokeObjectURL(url), { once: true });
+  image.style.imageOrientation = "none"; // apply orientation once, from the RAW file
+  image.style.transform = ORIENTATION_CSS[preview.orientation ?? 1] ?? "none";
   image.src = url;
 }
 ```
@@ -310,21 +322,47 @@ Embedded previews are usually stored as the sensor saw them, not upright. `orien
 - `"container"` — otherwise, the file's: IFD0 for TIFF-family RAWs (DNG, CR2, NEF, ARW, ORF, RW2, PEF, TIFF), the primary image's EXIF for JPEG, the header JPEG's EXIF for RAF, and the `CMT1` TIFF block for CR3.
 - `undefined` — unknown (no tag, an invalid value, or PSD/PSB). `1` is reported as `1`.
 
-The bytes are never rotated. Apply it when rendering or resizing:
+The tag should be a single SHORT, but a single BYTE, LONG, or signed integer is accepted too; anything else is treated as unknown.
+
+The bytes are never rotated. Apply `orientation` yourself when resizing or rendering. Don't rely on `sharp().rotate()` with no angle or on the browser's automatic EXIF handling: they only see the preview's own EXIF, and most RAW previews have none (`"container"`).
+
+Each value is an optional mirror followed by a clockwise rotation:
+
+| `orientation` | Mirror | Then rotate | CSS `transform` |
+| --- | --- | --- | --- |
+| `1` / `undefined` | — | — | `none` |
+| `2` | horizontal | — | `scaleX(-1)` |
+| `3` | — | 180° | `rotate(180deg)` |
+| `4` | vertical | — | `scaleY(-1)` |
+| `5` | horizontal | 270° | `rotate(270deg) scaleX(-1)` |
+| `6` | — | 90° | `rotate(90deg)` |
+| `7` | horizontal | 90° | `rotate(90deg) scaleX(-1)` |
+| `8` | — | 270° | `rotate(270deg)` |
+
+With [sharp](https://sharp.pixelplumbing.com), in one pass (sharp mirrors before it rotates):
 
 ```ts
-import sharp from "sharp";
+import type { Orientation } from "extract-raw-preview";
+import sharp, { type Sharp } from "sharp";
+
+export function applyOrientation(image: Sharp, orientation: Orientation | undefined): Sharp {
+  const o = orientation ?? 1;
+  if (o === 2 || o === 5 || o === 7) image.flop(); // mirror horizontally
+  if (o === 4) image.flip(); // mirror vertically
+  const angle = { 3: 180, 5: 270, 6: 90, 7: 90, 8: 270 }[o as 3 | 5 | 6 | 7 | 8];
+  return angle ? image.rotate(angle) : image;
+}
 
 const result = await extractThumbnail("IMG_1234.CR2");
-if (result.found && result.orientation) {
-  // .rotate() with no angle only reads the bytes' own EXIF, so stamp the
-  // resolved value first (needed when orientationSource is "container").
-  const tagged = await sharp(result.data).withMetadata({ orientation: result.orientation }).toBuffer();
-  const upright = await sharp(tagged).rotate().toBuffer();
+if (result.found) {
+  const upright = await applyOrientation(sharp(result.data), result.orientation)
+    .resize(512, 512, { fit: "inside" })
+    .webp()
+    .toBuffer();
 }
 ```
 
-In a browser, an `<img>` already honours the preview's own EXIF (CSS `image-orientation: from-image`, the default); for `"container"` values, apply the matching CSS `transform` yourself.
+In a browser, set `image.style.imageOrientation = "none"` and the CSS `transform` from the table, so the preview's own EXIF isn't applied a second time. For `5`–`8` the image's layout box keeps its unrotated size; wrap it or swap `width` and `height` if that matters.
 
 ### Missing preview vs. error
 

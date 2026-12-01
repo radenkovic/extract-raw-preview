@@ -6,13 +6,25 @@
  * orientation tag can never hide a good preview.
  */
 
-import { findEntry, type Ifd, readIfd, readTiffHeader, Tag, TiffMagic } from "./ifd.js";
+import {
+  findEntry,
+  type Ifd,
+  readIfd,
+  readTiffHeader,
+  readUintValues,
+  Tag,
+  TiffMagic,
+} from "./ifd.js";
 import { findExifTiff } from "./jpeg.js";
 import { Reader } from "./reader.js";
 import type { Orientation } from "./types.js";
 
-/** TIFF type SHORT, the only type EXIF allows for Orientation. */
-const TYPE_SHORT = 3;
+/**
+ * Integer TIFF types accepted for Orientation. EXIF mandates SHORT (3), but
+ * some writers store BYTE (1), LONG (4) or their signed forms (8 SSHORT,
+ * 9 SLONG); the value range check below still rejects anything outside 1-8.
+ */
+const INTEGER_TYPES: ReadonlySet<number> = new Set([1, 3, 4, 8, 9]);
 
 /** Narrows a raw tag value to a valid EXIF orientation. */
 export function toOrientation(value: number | undefined): Orientation | undefined {
@@ -22,8 +34,9 @@ export function toOrientation(value: number | undefined): Orientation | undefine
 }
 
 /**
- * Orientation from an already-parsed IFD. EXIF requires exactly one SHORT; any
- * other type or count is treated as absent rather than guessed at.
+ * Orientation from an already-parsed IFD. Requires exactly one integer value
+ * (SHORT per EXIF, or a tolerated BYTE/LONG/signed variant); ASCII, rational,
+ * or multi-value entries are treated as absent rather than guessed at.
  */
 export function readIfdOrientation(
   reader: Reader,
@@ -31,9 +44,8 @@ export function readIfdOrientation(
   littleEndian: boolean,
 ): Orientation | undefined {
   const entry = findEntry(ifd, Tag.Orientation);
-  if (!entry || entry.type !== TYPE_SHORT || entry.count !== 1) return undefined;
-  if (!reader.has(entry.valueOffset, 2)) return undefined;
-  return toOrientation(reader.u16(entry.valueOffset, littleEndian));
+  if (!entry || !INTEGER_TYPES.has(entry.type) || entry.count !== 1) return undefined;
+  return toOrientation(readUintValues(reader, entry, littleEndian)[0]);
 }
 
 /** IFD0 orientation of a TIFF (or TIFF-like) stream starting at offset 0. */
